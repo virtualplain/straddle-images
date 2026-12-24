@@ -1,0 +1,43 @@
+# Build the straddle-dev image. A push to main also publishes it to Docker Hub.
+name: straddle-dev
+
+on:
+  push:
+    branches: [main]
+    paths: [straddle-dev/**, .github/workflows/straddle-dev.yml]
+  pull_request:
+    paths: [straddle-dev/**, .github/workflows/straddle-dev.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: straddle-dev-${{ github.ref }}
+
+env:
+  IMAGE: virtualplain/straddle-dev
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --platform linux/arm64 -t "$IMAGE:latest" straddle-dev
+      - name: Check that the image holds no Claude Code
+        run: test -z "$(docker run --rm "$IMAGE:latest" find / -xdev -name 'claude*' -print)"
+      - name: Publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          # The second tag never moves, so a user can go back to an older image.
+          fixed="$(date -u +%Y%m%d)-$(git rev-parse --short=7 HEAD)"
+          docker tag "$IMAGE:latest" "$IMAGE:$fixed"
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username virtualplain --password-stdin
+          docker push --quiet "$IMAGE:$fixed"
+          docker push --quiet "$IMAGE:latest"
+          docker logout
+          echo "Published $IMAGE:$fixed" >>"$GITHUB_STEP_SUMMARY"
