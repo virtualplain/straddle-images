@@ -43,6 +43,21 @@ Make a directory in `images/` with these files. The build finds it with no other
 - `README.md`, which says what the image contains.
 - `variants`, only if the image has more than one version. Each line is a version, a tag and the build argument `VARIANT`. The first one is also `latest`.
 
+## Security patches
+
+- **Each week** the workflow `images` builds, tests and publishes all images again. This gets the newest Debian packages.
+- **Each day** the workflow `scan` looks for known problems of the level high or critical that have a fix. If a Debian package has one, it starts a new build of that image. A problem in another tool needs a new version of that tool, so the scan only reports it.
+- **Renovate** opens a pull request when an official image, a tool or a GitHub action has a new version. It needs the [Renovate GitHub app](https://github.com/apps/renovate) on this repository. Merge the pull request to publish the update.
+
+A microVM keeps the image that it was made with. To get the patches, pull the image and make a new microVM:
+
+```sh
+straddle image pull virtualplain/straddle-base
+straddle go --new --image virtualplain/straddle-base
+```
+
+GitHub stops the schedules of a public repository after 60 days with no activity. If that occurs, start them again on the Actions page.
+
 ## Publish
 
 A push to `main` that changes an image builds and tests all images on both CPUs, and pushes them to Docker Hub. Each gets the tag `latest` and a tag that never moves, such as `20261224-1a2b3c4-7`. If the build or the test fails on one CPU, the old tag stays. Each image has an SBOM, which is a list of its contents.

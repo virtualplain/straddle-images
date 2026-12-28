@@ -1,0 +1,66 @@
+# Scan the published images each day. If a Debian package has a security fix, build that image again.
+name: scan
+
+on:
+  schedule:
+    - cron: 43 6 * * *
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scan
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        run: echo "images=$(scripts/list-images)" >>"$GITHUB_OUTPUT"
+
+  scan:
+    needs: list
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.list.outputs.images) }}
+    name: ${{ matrix.target.image }} ${{ matrix.target.variant }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write # to start the build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan the amd64 image
+        uses: docker://aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        with:
+          args: >-
+            image --platform linux/amd64 --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --timeout 20m
+            --format json --output amd64.json virtualplain/straddle-${{ matrix.target.image }}:${{ matrix.target.variant || 'latest' }}
+      - name: Scan the arm64 image
+        uses: docker://aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        with:
+          args: >-
+            image --platform linux/arm64 --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --timeout 20m
+            --format json --output arm64.json virtualplain/straddle-${{ matrix.target.image }}:${{ matrix.target.variant || 'latest' }}
+      - name: Report, and start a build if it helps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ matrix.target.image }}
+        run: |
+          status=0
+          scripts/scan-report amd64.json arm64.json >>"$GITHUB_STEP_SUMMARY" || status=$?
+          if [[ $status == 10 ]]; then
+            gh workflow run images.yml --repo "$GITHUB_REPOSITORY" --ref main -f "image=$IMAGE"
+            echo "Started a new build of $IMAGE." >>"$GITHUB_STEP_SUMMARY"
+          elif [[ $status != 0 ]]; then
+            exit "$status"
+          fi

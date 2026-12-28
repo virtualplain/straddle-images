@@ -1,0 +1,30 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests",
+    "customManagers:dockerfileVersions"
+  ],
+  "timezone": "Etc/UTC",
+  "schedule": ["before 6am"],
+  "packageRules": [
+    {
+      "description": "This name is the base image of the same build, not an image in a registry",
+      "matchPackageNames": ["straddle-base"],
+      "enabled": false
+    },
+    {
+      "description": "One pull request for all new digests of the same versions",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "image digests"
+    },
+    {
+      "description": "Go to a new long-term version of these by hand",
+      "matchPackageNames": ["debian", "node", "eclipse-temurin"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
+}
