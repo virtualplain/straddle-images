@@ -1,4 +1,5 @@
 # Build and test each image in images/ on both CPUs. A push to main also publishes them to Docker Hub.
+# The build of each week gets the newest Debian packages. It uses no cache from an earlier run.
 name: images
 
 on:
@@ -7,6 +8,8 @@ on:
     paths: [images/**, scripts/**, docker-bake.hcl, .github/workflows/images.yml]
   pull_request:
     paths: [images/**, scripts/**, docker-bake.hcl, .github/workflows/images.yml]
+  schedule:
+    - cron: 17 3 * * 1
   workflow_dispatch:
     inputs:
       image:

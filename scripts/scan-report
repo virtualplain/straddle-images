@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Reads the JSON reports of Trivy for one image, and prints a Markdown table of the problems.
+# It exits with 10 if a Debian package has a problem, because a new build fixes that.
+set -euo pipefail
+
+rows() {
+	jq -r --arg class "$1" '.Results[]? | select((.Class == "os-pkgs") == ($class == "debian")) | .Target as $target
+		| .Vulnerabilities[]? | "| \(.Severity) | \(.VulnerabilityID) | \(.PkgName) | \(.InstalledVersion) | \(.FixedVersion) | \($target) |"' \
+		"${@:2}" | sort -u
+}
+debian=$(rows debian "$@")
+other=$(rows other "$@")
+
+if [[ -z $debian$other ]]; then echo "No problems of the level high or critical that have a fix."; exit; fi
+printf '%s\n' "| Level | Problem | Package | Version | Fixed in | Where |" "| --- | --- | --- | --- | --- | --- |"
+printf '%s\n' "$debian" "$other" | sed '/^$/d'
+[[ -z $debian ]] || exit 10
