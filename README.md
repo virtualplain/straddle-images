@@ -14,8 +14,6 @@ To use it for each new microVM:
 straddle image default virtualplain/straddle-base
 ```
 
-[`straddle-dev/`](straddle-dev) is an older image for work on Straddle, for ARM64 only. It has its own workflow.
-
 The images hold no part of Straddle and no Claude Code. Straddle adds both at the start of a microVM. They have no `sudo`, because a microVM gives no program more rights. Install a program in your home directory, for example with `npm install -g`, `uv tool install` or `cargo install`, or add it to your own image:
 
 ```dockerfile
