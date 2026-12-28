@@ -4,6 +4,7 @@ uv --version
 
 start-postgres
 psql postgresql://postgres@localhost:5432/postgres -c 'create extension pgcrypto' -c 'select version()'
+[[ $(psql -h localhost -U postgres -Atc 'show server_version') == 18.* ]]
 start-postgres stop
 start-postgres
 psql postgresql://postgres@localhost:5432/postgres -c 'drop extension pgcrypto'

@@ -3,7 +3,8 @@
 # The data is in ~/.local/share/postgres, or in $PGDATA. To stop it: start-postgres stop
 set -euo pipefail
 export PGDATA=${PGDATA:-$HOME/.local/share/postgres}
-bin=$(pg_config --bindir)
+# The image has one version of the server. pg_config can name another one, the version of libpq.
+bin=$(echo /usr/lib/postgresql/*/bin)
 
 if [[ ${1:-} == stop ]]; then exec "$bin/pg_ctl" stop; fi
 if [[ ! -f $PGDATA/PG_VERSION ]]; then

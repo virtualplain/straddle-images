@@ -4,12 +4,19 @@ RUN rm /usr/local/bin/docker-entrypoint.sh
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 FROM straddle-base
+# PostgreSQL comes from the package source of the PostgreSQL project, because Debian 13 has only version 17. The
+# signing key is in the Debian package postgresql-common. Change the major version by hand: it cannot read old data.
 # Debian must not make a database here: the user of a microVM cannot start it. Use start-postgres.
-RUN mkdir -p /etc/postgresql-common \
+ARG POSTGRES_MAJOR=18
+RUN export DEBIAN_FRONTEND=noninteractive \
+	&& mkdir -p /etc/postgresql-common \
 	&& echo 'create_main_cluster = false' >/etc/postgresql-common/createcluster.conf \
 	&& apt-get update -qq \
-	&& DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-		libpq-dev postgresql postgresql-contrib valkey-server \
+	&& apt-get install -y -qq --no-install-recommends postgresql-common \
+	&& echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main' \
+		>/etc/apt/sources.list.d/pgdg.list \
+	&& apt-get update -qq \
+	&& apt-get install -y -qq --no-install-recommends libpq-dev "postgresql-$POSTGRES_MAJOR" valkey-server \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& ln -s /usr/bin/valkey-cli /usr/local/bin/redis-cli \
 	&& ln -s /usr/bin/valkey-server /usr/local/bin/redis-server

@@ -4,7 +4,7 @@
 
 - Node.js 26, `npm` and `pnpm`
 - Python 3.13 from Debian, and `uv`
-- PostgreSQL 17
+- PostgreSQL 18, from the package source of the PostgreSQL project
 - Valkey, which works in place of Redis. `redis-server` and `redis-cli` start it.
 - Playwright with Chromium
 
