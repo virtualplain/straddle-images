@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Starts PostgreSQL as the current user, on localhost:5432 with the user postgres and no password.
+# The data is in ~/.local/share/postgres, or in $PGDATA. To stop it: start-postgres stop
+set -euo pipefail
+export PGDATA=${PGDATA:-$HOME/.local/share/postgres}
+bin=$(pg_config --bindir)
+
+if [[ ${1:-} == stop ]]; then exec "$bin/pg_ctl" stop; fi
+if [[ ! -f $PGDATA/PG_VERSION ]]; then
+	mkdir -p "$PGDATA"
+	"$bin/initdb" --username=postgres --auth=trust --encoding=UTF8 >/dev/null
+fi
+# The usual directory of the socket belongs to another user.
+"$bin/pg_ctl" start --wait --log="$PGDATA/server.log" --options="-c listen_addresses=localhost -k /tmp"
+echo "PostgreSQL is ready: postgresql://postgres@localhost:5432/postgres"
