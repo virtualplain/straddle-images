@@ -1,0 +1,117 @@
+# Build and test each image in images/ on both CPUs. A push to main also publishes them to Docker Hub.
+name: images
+
+on:
+  push:
+    branches: [main]
+    paths: [images/**, scripts/**, docker-bake.hcl, .github/workflows/images.yml]
+  pull_request:
+    paths: [images/**, scripts/**, docker-bake.hcl, .github/workflows/images.yml]
+  workflow_dispatch:
+    inputs:
+      image:
+        description: The directory in images/ to build. Empty means all.
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}-${{ inputs.image }}
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+      fixed: ${{ steps.list.outputs.fixed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          images=$(scripts/list-images "$IMAGE")
+          echo "images=$images" >>"$GITHUB_OUTPUT"
+          # The tag that never moves. The run number makes it different for each build of one commit.
+          echo "fixed=$(date -u +%Y%m%d)-$(git rev-parse --short=7 HEAD)-$GITHUB_RUN_NUMBER" >>"$GITHUB_OUTPUT"
+
+  build:
+    needs: list
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.list.outputs.images) }}
+        cpu: [amd64, arm64]
+    name: ${{ matrix.target.image }} ${{ matrix.target.variant }} ${{ matrix.cpu }}
+    runs-on: ${{ matrix.cpu == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    env:
+      IMAGE: ${{ matrix.target.image }}
+      VARIANT: ${{ matrix.target.variant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        run: docker buildx bake --load --set image.tags=test-image
+      - name: Test
+        run: scripts/test-image "$IMAGE" test-image "$VARIANT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          username: virtualplain
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # The layers come from the cache of the first build, so this pushes what the test used. It has no tag yet.
+      - name: Push without a tag
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          docker buildx bake --sbom=true --provenance=true --metadata-file metadata.json \
+            --set "image.tags=virtualplain/straddle-$IMAGE" \
+            --set image.output=type=image,push-by-digest=true,name-canonical=true,push=true
+          mkdir digests
+          jq -er '.image."containerimage.digest"' metadata.json >"digests/${{ matrix.cpu }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: digest-${{ matrix.target.image }}-${{ matrix.target.variant }}-${{ matrix.cpu }}
+          path: digests
+          retention-days: 1
+
+  # Joins the images of the two CPUs under one tag. If one CPU failed, the old tag stays.
+  publish:
+    needs: [list, build]
+    if: ${{ !cancelled() && needs.list.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.list.outputs.images) }}
+    name: publish ${{ matrix.target.image }} ${{ matrix.target.variant }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-${{ matrix.target.image }}-${{ matrix.target.variant }}-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: virtualplain
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish the tags
+        env:
+          REPOSITORY: virtualplain/straddle-${{ matrix.target.image }}
+          VARIANT: ${{ matrix.target.variant }}
+          LATEST: ${{ matrix.target.latest }}
+          FIXED: ${{ needs.list.outputs.fixed }}
+        run: |
+          amd64=$(cat digests/amd64)
+          arm64=$(cat digests/arm64)
+          tags=(-t "$REPOSITORY:${VARIANT:+$VARIANT-}$FIXED")
+          if [[ -n $VARIANT ]]; then tags+=(-t "$REPOSITORY:$VARIANT"); fi
+          if [[ $LATEST == true ]]; then tags+=(-t "$REPOSITORY:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$REPOSITORY@$amd64" "$REPOSITORY@$arm64"
+          echo "Published ${tags[*]}" >>"$GITHUB_STEP_SUMMARY"
