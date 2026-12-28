@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Prints the images to build, as JSON: [{"image":"base","variant":"","latest":true}, ...]
+# An image is a directory in images/. Its file "variants" has one version on each line, and the first gets the tag
+# latest. With an argument, it prints that image only.
+set -euo pipefail
+cd "$(dirname "$0")/../images"
+
+for dockerfile in ${1:-*}/Dockerfile; do
+	image=${dockerfile%/Dockerfile}
+	[[ -f $dockerfile ]] || { echo "there is no image $image" >&2; exit 1; }
+	latest=true
+	while read -r variant; do
+		jq -n --arg image "$image" --arg variant "$variant" --argjson latest "$latest" '$ARGS.named'
+		latest=false
+	done < <(if [[ -f $image/variants ]]; then cat "$image/variants"; else echo; fi)
+done | jq -cs .

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Tests one image that is in the local Docker: scripts/test-image base straddle-base
+# It runs images/<image>/test.sh in a login shell, as a microVM does: as UID 1000, and with no way to become root.
+set -euo pipefail
+image=$1 ref=$2 variant=${3:-}
+cd "$(dirname "$0")/.."
+
+docker run --rm --init --user 0 -e "VARIANT=$variant" -v "$PWD/images/$image/test.sh:/test.sh:ro" "$ref" bash -euc '
+	# Straddle adds Claude Code at the start of a microVM. We must not publish it.
+	found=$(find / -xdev -name "claude*" -print)
+	[[ -z $found ]] || { echo "the image holds Claude Code: $found" >&2; exit 1; }
+	useradd --create-home --uid 1000 --shell /bin/bash straddle
+	cd /home/straddle
+	export HOME=/home/straddle USER=straddle
+	exec setpriv --reuid 1000 --regid 1000 --clear-groups --no-new-privs --bounding-set=-all \
+		bash -l -euxo pipefail /test.sh'
+echo "$ref: the test passed"
